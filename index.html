@@ -1,0 +1,1513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SyncLedger — Shared Income & Expense Tracker</title>
+
+  <!-- iOS Home Screen App Icon & Standalone App Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="SyncLedger" />
+  <meta name="theme-color" content="#007AFF" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%23007AFF'/%3E%3Cpath d='M52 62h76a12 12 0 0 1 12 12v40a12 12 0 0 1-12 12H52a12 12 0 0 1-12-12V74a12 12 0 0 1 12-12zm0-12h62a8 8 0 0 1 0 16H52a8 8 0 0 1 0-16zm62 42a8 8 0 1 0 0 16 8 8 0 0 0 0-16z' fill='%23FFFFFF'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" sizes="180x180" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%23007AFF'/%3E%3Cpath d='M52 62h76a12 12 0 0 1 12 12v40a12 12 0 0 1-12 12H52a12 12 0 0 1-12-12V74a12 12 0 0 1 12-12zm0-12h62a8 8 0 0 1 0 16H52a8 8 0 0 1 0-16zm62 42a8 8 0 1 0 0 16 8 8 0 0 0 0-16z' fill='%23FFFFFF'/%3E%3C/svg%3E" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Chart.js for Interactive Cash Flow & Breakdown Charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Inter', 'Segoe UI', Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-font-smoothing: antialiased;
+    }
+    .ios-glass {
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+    }
+    .ios-card {
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.03);
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .safe-bottom {
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    /* Custom scrollbar for category lists */
+    .thin-scroll::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.4);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen transition-colors duration-200 bg-[#F2F2F7] text-[#1C1C1E]">
+  <div id="app"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getAuth,
+      signInAnonymously,
+      signInWithCustomToken,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      setDoc,
+      addDoc,
+      updateDoc,
+      deleteDoc,
+      onSnapshot,
+      collection
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // Generate a real 180x180 PNG apple-touch-icon dynamically for iOS Safari compatibility
+    (function setIosPngIcon() {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 180;
+        canvas.height = 180;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#007AFF';
+        ctx.fillRect(0, 0, 180, 180);
+        // Wallet body
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.roundRect(38, 60, 104, 72, 16);
+        ctx.fill();
+        // Top flap
+        ctx.beginPath();
+        ctx.roundRect(42, 46, 86, 20, 10);
+        ctx.fill();
+        // Clasp circle
+        ctx.fillStyle = '#007AFF';
+        ctx.beginPath();
+        ctx.arc(116, 96, 9, 0, Math.PI * 2);
+        ctx.fill();
+        const pngUrl = canvas.toDataURL('image/png');
+        const link = document.querySelector('link[rel="apple-touch-icon"]');
+        if (link) link.setAttribute('href', pngUrl);
+      } catch (e) {
+        // Fallback SVG icon remains active
+      }
+    })();
+
+    // ==========================================
+    // Configuration & Constants
+    // ==========================================
+    const firebaseConfig =
+      typeof __firebase_config !== 'undefined'
+        ? JSON.parse(__firebase_config)
+        : {};
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+    let fbApp = null;
+    let auth = null;
+    let db = null;
+
+    if (firebaseConfig && firebaseConfig.apiKey) {
+      fbApp = initializeApp(firebaseConfig);
+      auth = getAuth(fbApp);
+      db = getFirestore(fbApp);
+    }
+
+    const THEMES = {
+      ios: {
+        id: 'ios',
+        name: 'iOS Light',
+        swatch: '#007AFF',
+        body: 'bg-[#F2F2F7] text-[#1C1C1E]',
+        surface: 'bg-white ios-card',
+        surfaceAlt: 'bg-[#E5E5EA]/70',
+        border: 'border-[#C6C6C8]/40',
+        muted: 'text-[#8E8E93]',
+        accent: 'bg-[#007AFF] hover:bg-[#0066D6] text-white',
+        accentText: 'text-[#007AFF]',
+        accentSoft: 'bg-[#007AFF]/10 text-[#007AFF] border-[#007AFF]/20',
+        navBg: 'bg-[#F9F9F9]/80 border-[#C6C6C8]/50 ios-glass',
+        gridColor: '#E5E5EA',
+        tickColor: '#8E8E93',
+        incomeColor: '#34C759',
+        expenseColor: '#FF3B30',
+      },
+      iosDark: {
+        id: 'iosDark',
+        name: 'iOS Dark',
+        swatch: '#0A84FF',
+        body: 'bg-[#000000] text-[#FFFFFF]',
+        surface: 'bg-[#1C1C1E]',
+        surfaceAlt: 'bg-[#2C2C2E]',
+        border: 'border-[#38383A]',
+        muted: 'text-[#8E8E93]',
+        accent: 'bg-[#0A84FF] hover:bg-[#409CFF] text-white',
+        accentText: 'text-[#0A84FF]',
+        accentSoft: 'bg-[#0A84FF]/15 text-[#0A84FF] border-[#0A84FF]/30',
+        navBg: 'bg-[#1C1C1E]/80 border-[#38383A] ios-glass',
+        gridColor: '#2C2C2E',
+        tickColor: '#8E8E93',
+        incomeColor: '#30D158',
+        expenseColor: '#FF453A',
+      },
+      light: {
+        id: 'light',
+        name: 'Light Clean',
+        swatch: '#4f46e5',
+        body: 'bg-slate-50 text-slate-900',
+        surface: 'bg-white',
+        surfaceAlt: 'bg-slate-100',
+        border: 'border-slate-200',
+        muted: 'text-slate-500',
+        accent: 'bg-indigo-600 hover:bg-indigo-700 text-white',
+        accentText: 'text-indigo-600',
+        accentSoft: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        navBg: 'bg-white/90 border-slate-200 ios-glass',
+        gridColor: '#e2e8f0',
+        tickColor: '#64748b',
+        incomeColor: '#10b981',
+        expenseColor: '#f43f5e',
+      },
+      dark: {
+        id: 'dark',
+        name: 'Midnight Dark',
+        swatch: '#6366f1',
+        body: 'bg-slate-950 text-slate-100',
+        surface: 'bg-slate-900',
+        surfaceAlt: 'bg-slate-800',
+        border: 'border-slate-800',
+        muted: 'text-slate-400',
+        accent: 'bg-indigo-500 hover:bg-indigo-400 text-white',
+        accentText: 'text-indigo-400',
+        accentSoft: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+        navBg: 'bg-slate-900/90 border-slate-800 ios-glass',
+        gridColor: '#1e293b',
+        tickColor: '#94a3b8',
+        incomeColor: '#34d399',
+        expenseColor: '#fb7185',
+      },
+      emerald: {
+        id: 'emerald',
+        name: 'Emerald Sage',
+        swatch: '#059669',
+        body: 'bg-stone-50 text-stone-900',
+        surface: 'bg-white',
+        surfaceAlt: 'bg-emerald-50/70',
+        border: 'border-stone-200',
+        muted: 'text-stone-500',
+        accent: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+        accentText: 'text-emerald-700',
+        accentSoft: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        navBg: 'bg-white/90 border-stone-200 ios-glass',
+        gridColor: '#e7e5e4',
+        tickColor: '#78716c',
+        incomeColor: '#059669',
+        expenseColor: '#ea580c',
+      },
+      sunset: {
+        id: 'sunset',
+        name: 'Warm Sunset',
+        swatch: '#ea580c',
+        body: 'bg-orange-50/40 text-stone-900',
+        surface: 'bg-white',
+        surfaceAlt: 'bg-orange-50',
+        border: 'border-orange-200/70',
+        muted: 'text-stone-500',
+        accent: 'bg-orange-500 hover:bg-orange-600 text-white',
+        accentText: 'text-orange-600',
+        accentSoft: 'bg-orange-100/70 text-orange-800 border-orange-200',
+        navBg: 'bg-white/90 border-orange-200/70 ios-glass',
+        gridColor: '#fed7aa',
+        tickColor: '#78716c',
+        incomeColor: '#0d9488',
+        expenseColor: '#e11d48',
+      },
+    };
+
+    const INCOME_CATEGORIES = [
+      'Salary', 'Freelance', 'Business', 'Investments',
+      'Bonus', 'Rental', 'Gift', 'Other Income'
+    ];
+    const EXPENSE_CATEGORIES = [
+      'Food', 'Rent', 'Bills', 'Groceries', 'Transport', 'Shopping',
+      'Entertainment', 'Health', 'Travel', 'Education', 'Subscriptions', 'Other Expense'
+    ];
+    const PIE_COLORS = [
+      '#4f46e5', '#10b981', '#f59e0b', '#ec4899', '#06b6d4',
+      '#8b5cf6', '#f97316', '#14b8a6', '#6366f1', '#ef4444'
+    ];
+    const CURRENCIES = [
+      { code: 'INR', symbol: '₹', label: 'INR (₹)' },
+      { code: 'USD', symbol: '$', label: 'USD ($)' },
+      { code: 'EUR', symbol: '€', label: 'EUR (€)' },
+      { code: 'GBP', symbol: '£', label: 'GBP (£)' },
+    ];
+
+    // ==========================================
+    // Application State
+    // ==========================================
+    const state = {
+      user: null,
+      syncStatus: db ? 'syncing' : 'local',
+      workspaceCode: 'HOME-2026',
+      workspaceInput: 'HOME-2026',
+      member1: 'Me',
+      member2: 'Partner',
+      currency: 'INR',
+      themeId: 'ios',
+      allTransactions: [],
+      activeTab: 'dashboard', // dashboard | transactions | settings
+      timeframe: 'monthly',   // daily | weekly | monthly | ytd
+      searchQuery: '',
+      filterType: 'all',      // all | income | expense
+      filterCategory: 'all',
+      filterPerson: 'all',
+      // Modals
+      isAddModalOpen: false,
+      editingTx: null,
+      deleteTarget: null,
+      resetModal: null, // { mode, person }
+      resetConfirmText: '',
+      isResettingData: false,
+      // Form
+      formType: 'expense',
+      formAmount: '',
+      formCategory: 'Food',
+      formDate: getTodayISO(),
+      formAddedBy: 'Me',
+      formNotes: '',
+      // Toast
+      toast: null,
+    };
+
+    let toastTimer = null;
+    let chartInstances = { trend: null, incomePie: null, expensePie: null };
+    let unsubTx = null;
+    let unsubSettings = null;
+
+    // Expose module-scoped state & constants for inline HTML event handlers immediately
+    window.state = state;
+    window.EXPENSE_CATEGORIES = EXPENSE_CATEGORIES;
+    window.INCOME_CATEGORIES = INCOME_CATEGORIES;
+    window.render = function () {};
+    window.confirmDeleteTx = async function () {};
+
+    // ==========================================
+    // Helper Functions
+    // ==========================================
+    function getTodayISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function formatDateShort(isoStr) {
+      if (!isoStr) return '';
+      const [y, m, d] = isoStr.split('-').map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
+
+    function getCurrencySymbol() {
+      return (CURRENCIES.find(c => c.code === state.currency) || CURRENCIES[0]).symbol;
+    }
+
+    function formatCurrency(val) {
+      const num = Number(val) || 0;
+      const sym = getCurrencySymbol();
+      const formatted = Math.abs(num).toLocaleString('en-IN', {
+        maximumFractionDigits: 2,
+        minimumFractionDigits: num % 1 === 0 ? 0 : 2,
+      });
+      return `${num < 0 ? '-' : ''}${sym}${formatted}`;
+    }
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function showToast(message, type = 'success', action = null) {
+      state.toast = { message, type, action };
+      if (toastTimer) clearTimeout(toastTimer);
+      render();
+      toastTimer = setTimeout(() => {
+        state.toast = null;
+        render();
+      }, action ? 5500 : 2600);
+    }
+
+    // ==========================================
+    // Data Filtering & Aggregation
+    // ==========================================
+    function getWorkspaceTx() {
+      const code = state.workspaceCode.toUpperCase();
+      return state.allTransactions
+        .filter(t => (t.workspaceCode || '').toUpperCase() === code)
+        .sort((a, b) => {
+          if (b.date !== a.date) return (b.date || '').localeCompare(a.date || '');
+          return (b.createdAt || '').localeCompare(a.createdAt || '');
+        });
+    }
+
+    function getTimeframeBaseTx(workspaceTx) {
+      const now = new Date();
+      const todayStr = getTodayISO();
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth();
+      const weekAgo = new Date(now);
+      weekAgo.setDate(now.getDate() - 6);
+      const weekAgoStr = `${weekAgo.getFullYear()}-${String(weekAgo.getMonth() + 1).padStart(2, '0')}-${String(weekAgo.getDate()).padStart(2, '0')}`;
+
+      return workspaceTx.filter(t => {
+        if (!t.date) return false;
+        if (state.timeframe === 'daily') return t.date === todayStr;
+        if (state.timeframe === 'weekly') return t.date >= weekAgoStr && t.date <= todayStr;
+        if (state.timeframe === 'monthly') {
+          const [y, m] = t.date.split('-').map(Number);
+          return y === currentYear && m - 1 === currentMonth;
+        }
+        if (state.timeframe === 'ytd') {
+          const [y] = t.date.split('-').map(Number);
+          return y === currentYear;
+        }
+        return true;
+      });
+    }
+
+    function getFilteredTimeframeTx(baseTx) {
+      return baseTx.filter(t => {
+        if (state.filterPerson !== 'all' && (t.addedBy || state.member1) !== state.filterPerson) return false;
+        if (state.filterType !== 'all' && t.type !== state.filterType) return false;
+        return true;
+      });
+    }
+
+    function getFilteredHistory(workspaceTx) {
+      const q = state.searchQuery.trim().toLowerCase();
+      return workspaceTx.filter(t => {
+        if (state.filterType !== 'all' && t.type !== state.filterType) return false;
+        if (state.filterCategory !== 'all' && t.category !== state.filterCategory) return false;
+        if (state.filterPerson !== 'all' && (t.addedBy || state.member1) !== state.filterPerson) return false;
+        if (q) {
+          const hay = `${t.category} ${t.notes || ''} ${t.addedBy || ''} ${t.amount}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function getBreakdown(txList, type) {
+      const map = {};
+      txList.filter(t => t.type === type).forEach(t => {
+        const cat = t.category || (type === 'income' ? 'Other Income' : 'Other Expense');
+        map[cat] = (map[cat] || 0) + (Number(t.amount) || 0);
+      });
+      return Object.entries(map)
+        .map(([name, value]) => ({ name, value }))
+        .sort((a, b) => b.value - a.value);
+    }
+
+    function getTrendData(timeframeTx) {
+      const now = new Date();
+      if (state.timeframe === 'daily') {
+        return [{
+          label: 'Today',
+          Income: timeframeTx.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount || 0), 0),
+          Expense: timeframeTx.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount || 0), 0),
+        }];
+      }
+      if (state.timeframe === 'weekly') {
+        const days = [];
+        for (let i = 6; i >= 0; i--) {
+          const d = new Date(now);
+          d.setDate(now.getDate() - i);
+          const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          const label = d.toLocaleDateString('en-US', { weekday: 'short' });
+          const dayTx = timeframeTx.filter(t => t.date === iso);
+          days.push({
+            label,
+            Income: dayTx.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount || 0), 0),
+            Expense: dayTx.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount || 0), 0),
+          });
+        }
+        return days;
+      }
+      if (state.timeframe === 'monthly') {
+        const buckets = [
+          { label: 'Wk 1', min: 1, max: 7, Income: 0, Expense: 0 },
+          { label: 'Wk 2', min: 8, max: 14, Income: 0, Expense: 0 },
+          { label: 'Wk 3', min: 15, max: 21, Income: 0, Expense: 0 },
+          { label: 'Wk 4+', min: 22, max: 31, Income: 0, Expense: 0 },
+        ];
+        timeframeTx.forEach(t => {
+          const day = Number((t.date || '').split('-')[2]) || 1;
+          const b = buckets.find(x => day >= x.min && day <= x.max);
+          if (b) {
+            if (t.type === 'income') b.Income += Number(t.amount || 0);
+            else b.Expense += Number(t.amount || 0);
+          }
+        });
+        return buckets;
+      }
+      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const months = monthNames.slice(0, now.getMonth() + 1).map(m => ({ label: m, Income: 0, Expense: 0 }));
+      timeframeTx.forEach(t => {
+        const idx = (Number((t.date || '').split('-')[1]) || 1) - 1;
+        if (months[idx]) {
+          if (t.type === 'income') months[idx].Income += Number(t.amount || 0);
+          else months[idx].Expense += Number(t.amount || 0);
+        }
+      });
+      return months;
+    }
+
+    // ==========================================
+    // Firebase Auth & Real-Time Sync
+    // ==========================================
+    function subscribeWorkspace() {
+      if (!db || !state.user) return;
+      if (unsubTx) unsubTx();
+      if (unsubSettings) unsubSettings();
+
+      state.syncStatus = 'syncing';
+      render();
+
+      const txColRef = collection(db, 'artifacts', appId, 'public', 'data', 'ledger_transactions');
+      unsubTx = onSnapshot(txColRef, (snap) => {
+        const rows = [];
+        snap.forEach(d => rows.push({ id: d.id, ...d.data() }));
+        state.allTransactions = rows;
+        state.syncStatus = 'synced';
+        render();
+      }, (err) => {
+        console.error('Tx snapshot error:', err);
+        state.syncStatus = 'error';
+        render();
+      });
+
+      const settingsDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'ledger_settings', state.workspaceCode.toUpperCase());
+      unsubSettings = onSnapshot(settingsDocRef, (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data.member1) state.member1 = data.member1;
+          if (data.member2) state.member2 = data.member2;
+          if (data.currency) state.currency = data.currency;
+          if (data.themeId && THEMES[data.themeId]) state.themeId = data.themeId;
+          render();
+        }
+      }, (err) => console.error('Settings snapshot error:', err));
+    }
+
+    async function saveWorkspaceSettings(updates) {
+      Object.assign(state, updates);
+      render();
+      if (!db || !state.user) return;
+      state.syncStatus = 'saving';
+      render();
+      try {
+        const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ledger_settings', state.workspaceCode.toUpperCase());
+        await setDoc(ref, {
+          workspaceCode: state.workspaceCode.toUpperCase(),
+          member1: state.member1,
+          member2: state.member2,
+          currency: state.currency,
+          themeId: state.themeId,
+          updatedAt: new Date().toISOString(),
+        }, { merge: true });
+        state.syncStatus = 'synced';
+      } catch (err) {
+        console.error('Settings save error:', err);
+        state.syncStatus = 'error';
+        showToast('Failed to save settings', 'error');
+      }
+      render();
+    }
+
+    // ==========================================
+    // CRUD Actions
+    // ==========================================
+    window.openAddModal = function(txId = null) {
+      const tx = txId ? state.allTransactions.find(t => t.id === txId) : null;
+      if (tx) {
+        state.editingTx = tx;
+        state.formType = tx.type;
+        state.formAmount = String(tx.amount);
+        state.formCategory = tx.category;
+        state.formDate = tx.date;
+        state.formAddedBy = tx.addedBy || state.member1;
+        state.formNotes = tx.notes || '';
+      } else {
+        state.editingTx = null;
+        state.formType = 'expense';
+        state.formAmount = '';
+        state.formCategory = EXPENSE_CATEGORIES[0];
+        state.formDate = getTodayISO();
+        state.formAddedBy = state.member1;
+        state.formNotes = '';
+      }
+      state.isAddModalOpen = true;
+      render();
+    };
+
+    window.closeAddModal = function() {
+      state.isAddModalOpen = false;
+      render();
+    };
+
+    window.handleResetForm = function() {
+      if (state.editingTx) {
+        const tx = state.editingTx;
+        state.formType = tx.type;
+        state.formAmount = String(tx.amount);
+        state.formCategory = tx.category;
+        state.formDate = tx.date;
+        state.formAddedBy = tx.addedBy || state.member1;
+        state.formNotes = tx.notes || '';
+        showToast('Reverted to original saved values');
+      } else {
+        state.formType = 'expense';
+        state.formAmount = '';
+        state.formCategory = EXPENSE_CATEGORIES[0];
+        state.formDate = getTodayISO();
+        state.formAddedBy = state.member1;
+        state.formNotes = '';
+        showToast('Form cleared');
+      }
+    };
+
+    window.handleSaveTx = async function(e) {
+      e.preventDefault();
+      const amount = parseFloat(state.formAmount);
+      if (!amount || amount <= 0) {
+        showToast('Please enter a valid amount', 'error');
+        return;
+      }
+
+      const payload = {
+        workspaceCode: state.workspaceCode.toUpperCase(),
+        type: state.formType,
+        amount,
+        category: state.formCategory,
+        date: state.formDate,
+        addedBy: state.formAddedBy,
+        notes: state.formNotes.trim(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (!db || !state.user) {
+        if (state.editingTx) {
+          const idx = state.allTransactions.findIndex(t => t.id === state.editingTx.id);
+          if (idx >= 0) state.allTransactions[idx] = { ...state.editingTx, ...payload };
+          showToast('Transaction updated');
+        } else {
+          state.allTransactions.push({ id: crypto.randomUUID(), ...payload, createdAt: new Date().toISOString() });
+          showToast('Transaction added');
+        }
+        state.isAddModalOpen = false;
+        render();
+        return;
+      }
+
+      state.syncStatus = 'saving';
+      try {
+        if (state.editingTx) {
+          const prev = { ...state.editingTx };
+          const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ledger_transactions', prev.id);
+          await updateDoc(ref, payload);
+          state.isAddModalOpen = false;
+          state.syncStatus = 'synced';
+          showToast('Transaction updated', 'success', {
+            undoLabel: 'Undo',
+            onUndo: async () => {
+              await updateDoc(ref, {
+                type: prev.type, amount: prev.amount, category: prev.category,
+                date: prev.date, addedBy: prev.addedBy, notes: prev.notes || '',
+                updatedAt: new Date().toISOString(),
+              });
+              showToast('Changes reverted');
+            },
+            editLabel: 'Edit',
+            onEdit: () => window.openAddModal(prev.id),
+          });
+        } else {
+          const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'ledger_transactions');
+          const newDoc = await addDoc(colRef, {
+            ...payload,
+            createdAt: new Date().toISOString(),
+            createdByUid: state.user.uid,
+          });
+          state.isAddModalOpen = false;
+          state.syncStatus = 'synced';
+          showToast('Transaction added', 'success', {
+            undoLabel: 'Undo',
+            onUndo: async () => {
+              await deleteDoc(newDoc);
+              showToast('Entry removed');
+            },
+            editLabel: 'Edit',
+            onEdit: () => window.openAddModal(newDoc.id),
+          });
+        }
+      } catch (err) {
+        console.error('Save error:', err);
+        state.syncStatus = 'error';
+        showToast('Could not save transaction', 'error');
+      }
+    };
+
+    window.executeReset = async function() {
+      if (!state.resetModal) return;
+      const mode = state.resetModal.mode;
+      if (mode === 'all' && state.resetConfirmText.trim().toUpperCase() !== 'RESET') {
+        showToast('Please type RESET to confirm', 'error');
+        return;
+      }
+      state.isResettingData = true;
+      render();
+      try {
+        if (mode === 'settings') {
+          await saveWorkspaceSettings({ member1: 'Me', member2: 'Partner', currency: 'INR', themeId: 'ios' });
+          showToast('Theme & member names reset');
+        } else {
+          const targets = getWorkspaceTx().filter(tx => {
+            const matchType = mode === 'all' || tx.type === mode;
+            const matchPerson = state.resetModal.person === 'all' || (tx.addedBy || state.member1) === state.resetModal.person;
+            return matchType && matchPerson;
+          });
+          if (db && state.user) {
+            await Promise.all(targets.map(tx =>
+              deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ledger_transactions', tx.id))
+            ));
+          } else {
+            const ids = new Set(targets.map(t => t.id));
+            state.allTransactions = state.allTransactions.filter(t => !ids.has(t.id));
+          }
+          showToast(`Cleared ${targets.length} entries`);
+        }
+        state.resetModal = null;
+        state.resetConfirmText = '';
+      } catch (err) {
+        console.error('Reset error:', err);
+        showToast('Failed to reset data', 'error');
+      } finally {
+        state.isResettingData = false;
+        render();
+      }
+    };
+
+    window.copyWorkspaceCode = function() {
+      const code = state.workspaceCode;
+      const el = document.createElement('textarea');
+      el.value = code;
+      document.body.appendChild(el);
+      el.select();
+      try {
+        document.execCommand('copy');
+        showToast(`Copied code: ${code}`);
+      } catch {
+        showToast(`Share code: ${code}`);
+      }
+      document.body.removeChild(el);
+    };
+
+    window.switchWorkspace = function(e) {
+      e.preventDefault();
+      const cleaned = state.workspaceInput.trim().toUpperCase().replace(/[^A-Z0-9-_]/g, '');
+      if (cleaned.length < 3) {
+        showToast('Code must be at least 3 characters', 'error');
+        return;
+      }
+      state.workspaceCode = cleaned;
+      state.workspaceInput = cleaned;
+      subscribeWorkspace();
+      showToast(`Switched to workspace ${cleaned}`);
+    };
+
+    window.exportCSV = function() {
+      const wsTx = getWorkspaceTx();
+      const hasFilters = state.filterType !== 'all' || state.filterPerson !== 'all' || state.filterCategory !== 'all' || state.searchQuery.trim() !== '';
+      const rowsData = hasFilters ? getFilteredHistory(wsTx) : wsTx;
+      if (rowsData.length === 0) {
+        showToast('No transactions to export', 'error');
+        return;
+      }
+      const headers = ['Date', 'Type', 'Category', 'Amount', 'Added By', 'Notes'];
+      const rows = rowsData.map(t => [
+        t.date, t.type, `"${(t.category || '').replace(/"/g, '""')}"`,
+        t.amount, `"${(t.addedBy || '').replace(/"/g, '""')}"`, `"${(t.notes || '').replace(/"/g, '""')}"`
+      ]);
+      const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `SyncLedger_${state.workspaceCode}_${getTodayISO()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${rowsData.length} entries to CSV`);
+    };
+
+    window.setState = (key, val) => { state[key] = val; render(); };
+    window.setTheme = (id) => saveWorkspaceSettings({ themeId: id });
+    window.setCurrency = (code) => { saveWorkspaceSettings({ currency: code }); showToast(`Currency set to ${code}`); };
+    window.saveMemberName = (which, val) => {
+      state[which] = val.trim() || (which === 'member1' ? 'Me' : 'Partner');
+      saveWorkspaceSettings({ [which]: state[which] });
+    };
+    window.resetFilters = () => {
+      state.filterType = 'all';
+      state.filterPerson = 'all';
+      state.filterCategory = 'all';
+      state.searchQuery = '';
+      render();
+    };
+    window.toastAction = (kind) => {
+      if (!state.toast || !state.toast.action) return;
+      const fn = kind === 'undo' ? state.toast.action.onUndo : state.toast.action.onEdit;
+      state.toast = null;
+      render();
+      if (fn) fn();
+    };
+
+    function destroyCharts() {
+      Object.keys(chartInstances).forEach(k => {
+        if (chartInstances[k]) {
+          chartInstances[k].destroy();
+          chartInstances[k] = null;
+        }
+      });
+    }
+
+    function renderCharts(timeframeTx, incomeBreakdown, expenseBreakdown) {
+      destroyCharts();
+      if (state.activeTab !== 'dashboard') return;
+      const theme = THEMES[state.themeId];
+
+      const trendEl = document.getElementById('trendChart');
+      if (trendEl) {
+        const trendData = getTrendData(timeframeTx);
+        const datasets = [];
+        if (state.filterType !== 'expense') {
+          datasets.push({
+            label: 'Income',
+            data: trendData.map(d => d.Income),
+            backgroundColor: theme.incomeColor,
+            borderRadius: 6,
+          });
+        }
+        if (state.filterType !== 'income') {
+          datasets.push({
+            label: 'Expense',
+            data: trendData.map(d => d.Expense),
+            backgroundColor: theme.expenseColor,
+            borderRadius: 6,
+          });
+        }
+        chartInstances.trend = new Chart(trendEl, {
+          type: 'bar',
+          data: { labels: trendData.map(d => d.label), datasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${formatCurrency(ctx.parsed.y)}` } }
+            },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: theme.tickColor, font: { size: 12 } } },
+              y: { grid: { color: theme.gridColor }, ticks: { color: theme.tickColor, font: { size: 11 } } },
+            }
+          }
+        });
+      }
+
+      const incEl = document.getElementById('incomePieChart');
+      if (incEl && incomeBreakdown.length > 0) {
+        chartInstances.incomePie = new Chart(incEl, {
+          type: 'doughnut',
+          data: {
+            labels: incomeBreakdown.map(i => i.name),
+            datasets: [{ data: incomeBreakdown.map(i => i.value), backgroundColor: incomeBreakdown.map((_, i) => PIE_COLORS[i % PIE_COLORS.length]), borderWidth: 0 }]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false, cutout: '62%',
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => `${ctx.label}: ${formatCurrency(ctx.parsed)}` } } }
+          }
+        });
+      }
+
+      const expEl = document.getElementById('expensePieChart');
+      if (expEl && expenseBreakdown.length > 0) {
+        chartInstances.expensePie = new Chart(expEl, {
+          type: 'doughnut',
+          data: {
+            labels: expenseBreakdown.map(i => i.name),
+            datasets: [{ data: expenseBreakdown.map(i => i.value), backgroundColor: expenseBreakdown.map((_, i) => PIE_COLORS[(i + 2) % PIE_COLORS.length]), borderWidth: 0 }]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false, cutout: '62%',
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => `${ctx.label}: ${formatCurrency(ctx.parsed)}` } } }
+          }
+        });
+      }
+    }
+
+    async function confirmDeleteTx() {
+      if (!state.deleteTarget) return;
+      const target = state.deleteTarget;
+      if (!db || !state.user) {
+        state.allTransactions = state.allTransactions.filter(t => t.id !== target.id);
+        state.deleteTarget = null;
+        showToast('Transaction deleted');
+        return;
+      }
+      state.syncStatus = 'saving';
+      render();
+      try {
+        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ledger_transactions', target.id));
+        state.deleteTarget = null;
+        state.syncStatus = 'synced';
+        showToast('Transaction deleted');
+      } catch (err) {
+        console.error('Delete error:', err);
+        state.syncStatus = 'error';
+        showToast('Could not delete transaction', 'error');
+      }
+    }
+
+    function render() {
+      const theme = THEMES[state.themeId] || THEMES.ios;
+      document.body.className = `min-h-screen transition-colors duration-200 ${theme.body}`;
+
+      const wsTx = getWorkspaceTx();
+      const baseTx = getTimeframeBaseTx(wsTx);
+      const tfTx = getFilteredTimeframeTx(baseTx);
+      const historyTx = getFilteredHistory(wsTx);
+      const incomeBreakdown = getBreakdown(tfTx, 'income');
+      const expenseBreakdown = getBreakdown(tfTx, 'expense');
+
+      const totalIncome = tfTx.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount || 0), 0);
+      const totalExpense = tfTx.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount || 0), 0);
+      const netBalance = totalIncome - totalExpense;
+      const savingsRate = totalIncome > 0 ? Math.max(-999, Math.round((netBalance / totalIncome) * 100)) : 0;
+
+      const memberStats = [state.member1, state.member2].map(name => {
+        let income = 0, expense = 0, count = 0;
+        baseTx.forEach(t => {
+          if ((t.addedBy || state.member1) === name) {
+            count++;
+            const amt = Number(t.amount) || 0;
+            if (t.type === 'income') income += amt;
+            else expense += amt;
+          }
+        });
+        return { name, income, expense, net: income - expense, count };
+      });
+
+      const hasFilters = state.filterType !== 'all' || state.filterPerson !== 'all' || state.filterCategory !== 'all' || state.searchQuery.trim() !== '';
+      const allCategories = Array.from(new Set([...INCOME_CATEGORIES, ...EXPENSE_CATEGORIES])).sort();
+
+      const statusDot = state.syncStatus === 'synced' ? 'bg-emerald-500' : state.syncStatus === 'error' ? 'bg-rose-500' : state.syncStatus === 'local' ? 'bg-sky-500' : 'bg-amber-400 animate-pulse';
+      const statusLabel = state.syncStatus === 'synced' ? 'Synced' : state.syncStatus === 'saving' ? 'Saving...' : state.syncStatus === 'error' ? 'Offline' : state.syncStatus === 'local' ? 'Local Mode' : 'Syncing...';
+
+      const appEl = document.getElementById('app');
+      appEl.innerHTML = `
+        <!-- Toast -->
+        ${state.toast ? `
+          <div class="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-sm">
+            <div class="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl shadow-xl text-sm font-medium border ${state.toast.type === 'error' ? 'bg-rose-600 text-white border-rose-500' : 'bg-slate-900 text-white border-slate-700'}">
+              <div class="flex items-center gap-2 min-w-0">
+                <i data-lucide="${state.toast.type === 'error' ? 'alert-circle' : 'check-circle-2'}" class="w-4 h-4 shrink-0 ${state.toast.type === 'error' ? '' : 'text-emerald-400'}"></i>
+                <span class="truncate">${esc(state.toast.message)}</span>
+              </div>
+              ${state.toast.action ? `
+                <div class="flex items-center gap-1.5 shrink-0">
+                  ${state.toast.action.onEdit ? `<button onclick="toastAction('edit')" class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold">${esc(state.toast.action.editLabel)}</button>` : ''}
+                  ${state.toast.action.onUndo ? `<button onclick="toastAction('undo')" class="px-2.5 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold">${esc(state.toast.action.undoLabel)}</button>` : ''}
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- Header -->
+        <header class="sticky top-0 z-30 backdrop-blur-md border-b ${theme.navBg}">
+          <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-xl flex items-center justify-center shadow-sm ${theme.accent}">
+                <i data-lucide="wallet" class="w-5 h-5"></i>
+              </div>
+              <div class="min-w-0">
+                <h1 class="text-base sm:text-lg font-bold tracking-tight truncate">SyncLedger</h1>
+                <div class="flex items-center gap-2">
+                  <button onclick="copyWorkspaceCode()" class="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${theme.accentSoft}">
+                    <i data-lucide="share-2" class="w-2.5 h-2.5"></i>
+                    ${esc(state.workspaceCode)}
+                  </button>
+                  <span class="inline-flex items-center gap-1 text-[11px] font-medium">
+                    <span class="w-2 h-2 rounded-full ${statusDot}"></span>
+                    <span class="${theme.muted}">${statusLabel}</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Desktop Nav -->
+            <nav class="hidden md:flex items-center gap-1">
+              ${[
+                { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
+                { id: 'transactions', label: 'Transactions', icon: 'list-ordered' },
+                { id: 'settings', label: 'Settings & Share', icon: 'settings' },
+              ].map(n => `
+                <button onclick="setState('activeTab', '${n.id}')" class="flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition ${state.activeTab === n.id ? `${theme.accentSoft} border` : `${theme.muted}`}">
+                  <i data-lucide="${n.icon}" class="w-4 h-4"></i>
+                  ${n.label}
+                </button>
+              `).join('')}
+            </nav>
+
+            <!-- Right Actions -->
+            <div class="flex items-center gap-2">
+              <div class="hidden sm:flex items-center gap-1.5 mr-1">
+                ${Object.values(THEMES).map(t => `
+                  <button onclick="setTheme('${t.id}')" title="${t.name}" class="w-5 h-5 rounded-full border-2 transition hover:scale-110 ${state.themeId === t.id ? 'border-slate-900 scale-110 ring-2 ring-slate-300' : 'border-white/70'}" style="background-color:${t.swatch}"></button>
+                `).join('')}
+              </div>
+              <button onclick="openAddModal()" class="hidden md:inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold shadow-sm transition active:scale-95 ${theme.accent}">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                Add Entry
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-28 md:pb-12">
+
+          ${state.activeTab === 'dashboard' ? `
+            <div class="space-y-6">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 class="text-xl sm:text-2xl font-bold tracking-tight">Financial Overview</h2>
+                  <p class="text-sm ${theme.muted}">Live shared ledger for <span class="font-semibold">${esc(state.member1)}</span> &amp; <span class="font-semibold">${esc(state.member2)}</span></p>
+                </div>
+                <div class="inline-flex p-1 rounded-xl border ${theme.surface} ${theme.border} self-start sm:self-auto">
+                  ${['daily', 'weekly', 'monthly', 'ytd'].map(tf => `
+                    <button onclick="setState('timeframe', '${tf}')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold uppercase transition ${state.timeframe === tf ? theme.accent : theme.muted}">
+                      ${tf}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="p-3.5 sm:p-4 rounded-2xl border shadow-sm space-y-3 ${theme.surface} ${theme.border}">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-xs font-semibold mr-1 ${theme.muted}">User:</span>
+                    ${[
+                      { id: 'all', label: 'All Users' },
+                      { id: state.member1, label: state.member1 },
+                      { id: state.member2, label: state.member2 },
+                    ].map(u => `
+                      <button onclick="setState('filterPerson', '${esc(u.id)}')" class="px-3 py-1.5 rounded-full text-xs font-semibold border transition ${state.filterPerson === u.id ? `${theme.accent} border-transparent shadow-sm` : `${theme.body} ${theme.border} ${theme.muted}`}">
+                        ${esc(u.label)}
+                      </button>
+                    `).join('')}
+                  </div>
+                  <div class="inline-flex p-1 rounded-xl border ${theme.border} self-start sm:self-auto">
+                    ${[
+                      { id: 'all', label: 'All' },
+                      { id: 'income', label: 'Income' },
+                      { id: 'expense', label: 'Expense' },
+                    ].map(tp => `
+                      <button onclick="setState('filterType', '${tp.id}')" class="px-3 py-1 rounded-lg text-xs font-semibold transition ${state.filterType === tp.id ? (tp.id === 'income' ? 'bg-emerald-500 text-white' : tp.id === 'expense' ? 'bg-rose-500 text-white' : theme.accent) : theme.muted}">
+                        ${tp.label}
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+                ${(state.filterPerson !== 'all' || state.filterType !== 'all') ? `
+                  <div class="flex items-center justify-between gap-2 pt-2 border-t ${theme.border}">
+                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${theme.accentSoft}">
+                      ${state.timeframe.toUpperCase()}${state.filterType !== 'all' ? ` • ${state.filterType}` : ''}${state.filterPerson !== 'all' ? ` • ${esc(state.filterPerson)}` : ''}
+                    </span>
+                    <button onclick="resetFilters()" class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg border ${theme.border}">
+                      <i data-lucide="x" class="w-3 h-3"></i> Reset
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
+
+              ${state.filterPerson === 'all' ? `
+                <div class="p-4 sm:p-5 rounded-2xl border shadow-sm ${theme.surface} ${theme.border}">
+                  <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center gap-2">
+                      <i data-lucide="users" class="w-4 h-4 ${theme.accentText}"></i>
+                      <h3 class="text-sm sm:text-base font-bold">Member Comparison (${state.timeframe.toUpperCase()})</h3>
+                    </div>
+                    <span class="text-[11px] ${theme.muted}">Tap to filter</span>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    ${memberStats.map(m => `
+                      <button onclick="setState('filterPerson', '${esc(m.name)}')" class="text-left p-3.5 rounded-xl border transition hover:ring-2 hover:ring-indigo-500/30 ${theme.border}">
+                        <div class="flex items-center justify-between mb-2">
+                          <span class="text-sm font-bold">${esc(m.name)}</span>
+                          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${theme.surfaceAlt} ${theme.muted}">${m.count} entries</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 text-xs">
+                          <div><span class="block text-[10px] ${theme.muted}">Income</span><span class="font-bold text-emerald-600">${formatCurrency(m.income)}</span></div>
+                          <div><span class="block text-[10px] ${theme.muted}">Expense</span><span class="font-bold text-rose-600">${formatCurrency(m.expense)}</span></div>
+                          <div><span class="block text-[10px] ${theme.muted}">Net</span><span class="font-bold ${m.net >= 0 ? '' : 'text-rose-600'}">${formatCurrency(m.net)}</span></div>
+                        </div>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+
+              <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div class="p-4 sm:p-5 rounded-2xl border shadow-sm ${theme.surface} ${theme.border}">
+                  <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs sm:text-sm font-medium ${theme.muted}">Total Income</span>
+                    <span class="p-2 rounded-xl bg-emerald-500/10 text-emerald-600"><i data-lucide="trending-up" class="w-4 h-4"></i></span>
+                  </div>
+                  <div class="text-lg sm:text-2xl font-bold text-emerald-600 tabular-nums">${formatCurrency(totalIncome)}</div>
+                  <p class="text-[11px] mt-1 ${theme.muted}">${tfTx.filter(t => t.type === 'income').length} entries</p>
+                </div>
+                <div class="p-4 sm:p-5 rounded-2xl border shadow-sm ${theme.surface} ${theme.border}">
+                  <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs sm:text-sm font-medium ${theme.muted}">Total Expenses</span>
+                    <span class="p-2 rounded-xl bg-rose-500/10 text-rose-600"><i data-lucide="trending-down" class="w-4 h-4"></i></span>
+                  </div>
+                  <div class="text-lg sm:text-2xl font-bold text-rose-600 tabular-nums">${formatCurrency(totalExpense)}</div>
+                  <p class="text-[11px] mt-1 ${theme.muted}">${tfTx.filter(t => t.type === 'expense').length} entries</p>
+                </div>
+                <div class="p-4 sm:p-5 rounded-2xl border shadow-sm ${theme.surface} ${theme.border}">
+                  <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs sm:text-sm font-medium ${theme.muted}">Net Savings</span>
+                    <span class="p-2 rounded-xl border ${theme.accentSoft}"><i data-lucide="wallet" class="w-4 h-4"></i></span>
+                  </div>
+                  <div class="text-lg sm:text-2xl font-bold tabular-nums ${netBalance >= 0 ? '' : 'text-rose-600'}">${formatCurrency(netBalance)}</div>
+                  <p class="text-[11px] mt-1 ${theme.muted}">${netBalance >= 0 ? 'Positive cash flow' : 'Over budget'}</p>
+                </div>
+                <div class="p-4 sm:p-5 rounded-2xl border shadow-sm ${theme.surface} ${theme.border}">
+                  <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs sm:text-sm font-medium ${theme.muted}">Savings Rate</span>
+                    <span class="p-2 rounded-xl bg-amber-500/10 text-amber-600"><i data-lucide="percent" class="w-4 h-4"></i></span>
+                  </div>
+                  <div class="text-lg sm:text-2xl font-bold tabular-nums">${savingsRate}%</div>
+                  <p class="text-[11px] mt-1 ${theme.muted}">Of total income saved</p>
+                </div>
+              </div>
+
+              <div class="p-4 sm:p-6 rounded-2xl border shadow-sm ${theme.surface} ${theme.border}">
+                <div class="flex items-center justify-between mb-4">
+                  <div>
+                    <h3 class="text-base font-bold">Cash Flow Trend</h3>
+                    <p class="text-xs ${theme.muted}">Income vs Expense (${state.timeframe.toUpperCase()})</p>
+                  </div>
+                  <div class="flex items-center gap-3 text-xs font-medium">
+                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:${theme.incomeColor}"></span>Income</span>
+                    <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:${theme.expenseColor}"></span>Expense</span>
+                  </div>
+                </div>
+                <div class="h-64 w-full"><canvas id="trendChart"></canvas></div>
+              </div>
+
+              <div class="grid grid-cols-1 ${state.filterType === 'all' ? 'lg:grid-cols-2' : ''} gap-4 sm:gap-6">
+                ${state.filterType !== 'expense' ? `
+                  <div class="p-4 sm:p-6 rounded-2xl border shadow-sm ${theme.surface} ${theme.border}">
+                    <h3 class="text-base font-bold mb-1">Income Sources${state.filterPerson !== 'all' ? ` — ${esc(state.filterPerson)}` : ''}</h3>
+                    <p class="text-xs mb-4 ${theme.muted}">Where your money came from</p>
+                    ${incomeBreakdown.length === 0 ? `
+                      <div class="h-48 flex items-center justify-center rounded-xl border border-dashed ${theme.border} ${theme.muted} text-sm">No income recorded for this filter</div>
+                    ` : `
+                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                        <div class="h-48"><canvas id="incomePieChart"></canvas></div>
+                        <div class="space-y-2 max-h-48 overflow-y-auto thin-scroll pr-1">
+                          ${incomeBreakdown.map((item, i) => `
+                            <div class="flex items-center justify-between text-xs sm:text-sm">
+                              <span class="flex items-center gap-2 truncate"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${PIE_COLORS[i % PIE_COLORS.length]}"></span>${esc(item.name)}</span>
+                              <span class="font-semibold ml-2 tabular-nums">${formatCurrency(item.value)}</span>
+                            </div>
+                          `).join('')}
+                        </div>
+                      </div>
+                    `}
+                  </div>
+                ` : ''}
+
+                ${state.filterType !== 'income' ? `
+                  <div class="p-4 sm:p-6 rounded-2xl border shadow-sm ${theme.surface} ${theme.border}">
+                    <h3 class="text-base font-bold mb-1">Expenditure by Category${state.filterPerson !== 'all' ? ` — ${esc(state.filterPerson)}` : ''}</h3>
+                    <p class="text-xs mb-4 ${theme.muted}">Top spending areas</p>
+                    ${expenseBreakdown.length === 0 ? `
+                      <div class="h-48 flex items-center justify-center rounded-xl border border-dashed ${theme.border} ${theme.muted} text-sm">No expenses recorded for this filter</div>
+                    ` : `
+                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                        <div class="h-48"><canvas id="expensePieChart"></canvas></div>
+                        <div class="space-y-2 max-h-48 overflow-y-auto thin-scroll pr-1">
+                          ${expenseBreakdown.map((item, i) => `
+                            <div class="flex items-center justify-between text-xs sm:text-sm">
+                              <span class="flex items-center gap-2 truncate"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${PIE_COLORS[(i + 2) % PIE_COLORS.length]}"></span>${esc(item.name)}</span>
+                              <span class="font-semibold ml-2 tabular-nums">${formatCurrency(item.value)}</span>
+                            </div>
+                          `).join('')}
+                        </div>
+                      </div>
+                    `}
+                  </div>
+                ` : ''}
+              </div>
+
+              <div class="p-4 sm:p-6 rounded-2xl border shadow-sm ${theme.surface} ${theme.border}">
+                <div class="flex items-center justify-between mb-4">
+                  <h3 class="text-base font-bold">Recent Activity</h3>
+                  <button onclick="setState('activeTab', 'transactions')" class="text-xs font-semibold ${theme.accentText} hover:underline">View All</button>
+                </div>
+                ${wsTx.length === 0 ? `
+                  <div class="py-8 text-center">
+                    <p class="text-sm ${theme.muted} mb-3">Your shared ledger is empty. Add your first entry!</p>
+                    <button onclick="openAddModal()" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold ${theme.accent}">
+                      <i data-lucide="plus" class="w-4 h-4"></i> Add First Entry
+                    </button>
+                  </div>
+                ` : `
+                  <div class="divide-y divide-slate-200/40">
+                    ${wsTx.slice(0, 5).map(tx => `
+                      <div onclick="openAddModal('${esc(tx.id)}')" class="py-3 flex items-center justify-between gap-3 cursor-pointer hover:opacity-80">
+                        <div class="flex items-center gap-3 min-w-0">
+                          <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${tx.type === 'income' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-rose-500/10 text-rose-600'}">
+                            <i data-lucide="${tx.type === 'income' ? 'arrow-down-right' : 'arrow-up-right'}" class="w-5 h-5"></i>
+                          </div>
+                          <div class="min-w-0">
+                            <p class="text-sm font-semibold truncate">${esc(tx.category)}</p>
+                            <p class="text-xs truncate ${theme.muted}">${formatDateShort(tx.date)} • ${esc(tx.addedBy || state.member1)}${tx.notes ? ` • ${esc(tx.notes)}` : ''}</p>
+                          </div>
+                        </div>
+                        <span class="text-sm font-bold shrink-0 tabular-nums ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}">
+                          ${tx.type === 'income' ? '+' : '-'}${formatCurrency(tx.amount)}
+                        </span>
+                      </div>
+                    `).join('')}
+                  </div>
+                `}
+              </div>
+            </div>
+          ` : ''}
+
+          ${state.activeTab === 'transactions' ? `
+            <div class="space-y-5">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 class="text-xl sm:text-2xl font-bold tracking-tight">Transaction History</h2>
+                  <p class="text-sm ${theme.muted}">Showing ${historyTx.length} of ${wsTx.length} entries</p>
+                </div>
+                <button onclick="exportCSV()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-semibold self-start sm:self-auto ${theme.surface} ${theme.border}">
+                  <i data-lucide="download" class="w-4 h-4"></i> Export CSV
+                </button>
+              </div>
+
+              <div class="p-4 rounded-2xl border shadow-sm space-y-3 ${theme.surface} ${theme.border}">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    ${[
+                      { id: 'all', label: 'All Users' },
+                      { id: state.member1, label: state.member1 },
+                      { id: state.member2, label: state.member2 },
+                    ].map(u => `
+                      <button onclick="setState('filterPerson', '${esc(u.id)}')" class="px-3 py-1.5 rounded-full text-xs font-semibold border ${state.filterPerson === u.id ? `${theme.accent} border-transparent` : `${theme.border} ${theme.muted}`}">
+                        ${esc(u.label)}
+                      </button>
+                    `).join('')}
+                  </div>
+                  <div class="inline-flex p-1 rounded-xl border ${theme.border} self-start sm:self-auto">
+                    ${['all', 'income', 'expense'].map(tp => `
+                      <button onclick="setState('filterType', '${tp}')" class="px-3 py-1 rounded-lg text-xs font-semibold capitalize ${state.filterType === tp ? (tp === 'income' ? 'bg-emerald-500 text-white' : tp === 'expense' ? 'bg-rose-500 text-white' : theme.accent) : theme.muted}">
+                        ${tp}
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+                <div class="flex flex-col sm:flex-row gap-2.5">
+                  <input type="text" value="${esc(state.searchQuery)}" oninput="state.searchQuery = this.value; render();" placeholder="Search category, note, person, or amount..." class="flex-1 px-4 py-2.5 rounded-xl border text-sm outline-none bg-transparent ${theme.border}" />
+                  <select onchange="setState('filterCategory', this.value)" class="px-3 py-2.5 rounded-xl border text-sm outline-none ${theme.surface} ${theme.border}">
+                    <option value="all" ${state.filterCategory === 'all' ? 'selected' : ''}>All Categories</option>
+                    ${allCategories.map(c => `<option value="${esc(c)}" ${state.filterCategory === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                  </select>
+                </div>
+                ${hasFilters ? `
+                  <div class="flex items-center justify-between pt-2 border-t ${theme.border} text-xs">
+                    <span class="${theme.muted}">Filtered results: <strong>${historyTx.length}</strong></span>
+                    <button onclick="resetFilters()" class="font-semibold px-2.5 py-1 rounded-lg border ${theme.border}">Reset Filters</button>
+                  </div>
+                ` : ''}
+              </div>
+
+              <div class="rounded-2xl border shadow-sm overflow-hidden ${theme.surface} ${theme.border}">
+                ${historyTx.length === 0 ? `
+                  <div class="p-10 text-center text-sm ${theme.muted}">No matching transactions found.</div>
+                ` : `
+                  <div class="divide-y divide-slate-200/40">
+                    ${historyTx.map(tx => `
+                      <div class="p-4 flex items-center justify-between gap-3">
+                        <div onclick="openAddModal('${esc(tx.id)}')" class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                          <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${tx.type === 'income' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-rose-500/10 text-rose-600'}">
+                            <i data-lucide="${tx.type === 'income' ? 'arrow-down-right' : 'arrow-up-right'}" class="w-5 h-5"></i>
+                          </div>
+                          <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                              <p class="text-sm font-semibold truncate">${esc(tx.category)}</p>
+                              <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${theme.surfaceAlt} ${theme.muted}">${esc(tx.addedBy || state.member1)}</span>
+                            </div>
+                            <p class="text-xs truncate ${theme.muted}">${formatDateShort(tx.date)}${tx.notes ? ` — ${esc(tx.notes)}` : ''}</p>
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                          <span class="text-sm font-bold tabular-nums ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}">${tx.type === 'income' ? '+' : '-'}${formatCurrency(tx.amount)}</span>
+                          <button onclick="openAddModal('${esc(tx.id)}')" class="p-1.5 rounded-lg hover:bg-slate-500/10 ${theme.muted}" title="Edit"><i data-lucide="edit-3" class="w-4 h-4"></i></button>
+                          <button onclick="state.deleteTarget = state.allTransactions.find(t=>t.id==='${esc(tx.id)}'); render();" class="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-500" title="Delete"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                `}
+              </div>
+            </div>
+          ` : ''}
+
+          ${state.activeTab === 'settings' ? `
+            <div class="max-w-2xl space-y-5">
+              <div>
+                <h2 class="text-xl sm:text-2xl font-bold tracking-tight">Settings &amp; Sharing</h2>
+                <p class="text-sm ${theme.muted}">Sync your workspace with your partner in real time.</p>
+              </div>
+
+              <div class="p-5 rounded-2xl border shadow-sm space-y-4 ${theme.surface} ${theme.border}">
+                <div class="flex items-center gap-2.5"><i data-lucide="users" class="w-5 h-5 ${theme.accentText}"></i><h3 class="font-bold text-base">Shared Workspace Code</h3></div>
+                <p class="text-xs sm:text-sm ${theme.muted}">Enter the exact same code on both devices to keep your income and expenses synced live.</p>
+                <div class="flex items-center gap-2">
+                  <div class="flex-1 px-4 py-2.5 rounded-xl border font-mono text-base font-bold tracking-widest ${theme.border}">${esc(state.workspaceCode)}</div>
+                  <button onclick="copyWorkspaceCode()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm ${theme.accent}"><i data-lucide="copy" class="w-4 h-4"></i>Copy</button>
+                </div>
+                <form onsubmit="switchWorkspace(event)" class="pt-2 flex gap-2">
+                  <input type="text" value="${esc(state.workspaceInput)}" oninput="state.workspaceInput = this.value.toUpperCase()" placeholder="FAMILY-2026" class="flex-1 px-3.5 py-2 rounded-xl border text-sm font-mono uppercase bg-transparent ${theme.border}" />
+                  <button type="submit" class="px-4 py-2 rounded-xl border text-sm font-semibold ${theme.surfaceAlt} ${theme.border}">Switch</button>
+                </form>
+              </div>
+
+              <div class="p-5 rounded-2xl border shadow-sm space-y-4 ${theme.surface} ${theme.border}">
+                <h3 class="font-bold text-base">Members &amp; Currency</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold mb-1 ${theme.muted}">Member 1 Name</label>
+                    <input type="text" value="${esc(state.member1)}" onchange="saveMemberName('member1', this.value)" class="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-transparent ${theme.border}" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold mb-1 ${theme.muted}">Member 2 Name</label>
+                    <input type="text" value="${esc(state.member2)}" onchange="saveMemberName('member2', this.value)" class="w-full px-3.5 py-2.5 rounded-xl border text-sm bg-transparent ${theme.border}" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  ${CURRENCIES.map(c => `
+                    <button onclick="setCurrency('${c.code}')" class="py-2 px-3 rounded-xl border text-sm font-semibold ${state.currency === c.code ? `${theme.accentSoft} border` : theme.border}">${c.label}</button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="p-5 rounded-2xl border shadow-sm space-y-4 ${theme.surface} ${theme.border}">
+                <div class="flex items-center gap-2.5"><i data-lucide="palette" class="w-5 h-5 ${theme.accentText}"></i><h3 class="font-bold text-base">Switchable Themes</h3></div>
+                <div class="grid grid-cols-2 gap-3">
+                  ${Object.values(THEMES).map(t => `
+                    <button onclick="setTheme('${t.id}')" class="p-3.5 rounded-xl border flex items-center justify-between ${state.themeId === t.id ? `${theme.accentSoft} ring-2 ring-indigo-500/30` : theme.border}">
+                      <span class="flex items-center gap-2.5"><span class="w-5 h-5 rounded-full" style="background:${t.swatch}"></span><span class="text-sm font-semibold">${t.name}</span></span>
+                      ${state.themeId === t.id ? `<i data-lucide="check" class="w-4 h-4"></i>` : ''}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="p-5 rounded-2xl border shadow-sm flex items-center justify-between gap-4 ${theme.surface} ${theme.border}">
+                <div>
+                  <h3 class="font-bold text-base">Backup Data (CSV)</h3>
+                  <p class="text-xs ${theme.muted}">Download all ${wsTx.length} transactions as a spreadsheet.</p>
+                </div>
+                <button onclick="exportCSV()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold ${theme.accent}"><i data-lucide="download" class="w-4 h-4"></i>Export</button>
+              </div>
+
+              <div class="p-5 rounded-2xl border shadow-sm space-y-4 ${theme.surface} border-rose-500/30">
+                <div class="flex items-center gap-2.5 text-rose-600"><i data-lucide="shield-alert" class="w-5 h-5"></i><h3 class="font-bold text-base">Reset / Clear Data</h3></div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button onclick="state.resetConfirmText=''; state.resetModal={mode:'income',person:'all'}; render();" class="flex items-center justify-between px-4 py-3 rounded-xl border text-sm font-semibold ${theme.border}"><span>Reset Income Entries</span><i data-lucide="rotate-ccw" class="w-4 h-4 text-emerald-600"></i></button>
+                  <button onclick="state.resetConfirmText=''; state.resetModal={mode:'expense',person:'all'}; render();" class="flex items-center justify-between px-4 py-3 rounded-xl border text-sm font-semibold ${theme.border}"><span>Reset Expense Entries</span><i data-lucide="rotate-ccw" class="w-4 h-4 text-rose-600"></i></button>
+                  <button onclick="state.resetConfirmText=''; state.resetModal={mode:'settings',person:'all'}; render();" class="flex items-center justify-between px-4 py-3 rounded-xl border text-sm font-semibold ${theme.border}"><span>Reset Theme &amp; Names</span><i data-lucide="palette" class="w-4 h-4 ${theme.muted}"></i></button>
+                  <button onclick="state.resetConfirmText=''; state.resetModal={mode:'all',person:'all'}; render();" class="flex items-center justify-between px-4 py-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-600 text-sm font-bold"><span>Reset All Data</span><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </main>
+
+        <!-- iOS Mobile Bottom Nav -->
+        <nav class="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t safe-bottom ${theme.navBg}">
+          <div class="grid grid-cols-4 h-[68px] items-center px-2">
+            <button onclick="setState('activeTab', 'dashboard')" class="flex flex-col items-center gap-1 py-1 active:scale-95 transition ${state.activeTab === 'dashboard' ? theme.accentText : theme.muted}">
+              <i data-lucide="layout-dashboard" class="w-5 h-5"></i><span class="text-[10px] font-semibold tracking-tight">Dashboard</span>
+            </button>
+            <button onclick="setState('activeTab', 'transactions')" class="flex flex-col items-center gap-1 py-1 active:scale-95 transition ${state.activeTab === 'transactions' ? theme.accentText : theme.muted}">
+              <i data-lucide="list-ordered" class="w-5 h-5"></i><span class="text-[10px] font-semibold tracking-tight">History</span>
+            </button>
+            <div class="flex justify-center">
+              <button onclick="openAddModal()" class="w-12 h-12 -mt-4 rounded-full shadow-lg flex items-center justify-center active:scale-90 transition ${theme.accent}" aria-label="Add">
+                <i data-lucide="plus" class="w-6 h-6"></i>
+              </button>
+            </div>
+            <button onclick="setState('activeTab', 'settings')" class="flex flex-col items-center gap-1 py-1 active:scale-95 transition ${state.activeTab === 'settings' ? theme.accentText : theme.muted}">
+              <i data-lucide="settings" class="w-5 h-5"></i><span class="text-[10px] font-semibold tracking-tight">Settings</span>
+            </button>
+          </div>
+        </nav>
+
+        <!-- Add / Edit Modal -->
+        ${state.isAddModalOpen ? `
+          <div class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-0 sm:p-4">
+            <div class="w-full sm:max-w-md rounded-t-[28px] sm:rounded-[22px] border shadow-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto ${theme.surface} ${theme.border}">
+              <div class="w-10 h-1 rounded-full bg-slate-300/70 mx-auto mb-3 sm:hidden"></div>
+              <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold tracking-tight">${state.editingTx ? 'Edit Transaction' : 'New Entry'}</h3>
+                <button onclick="closeAddModal()" class="p-2 rounded-full active:scale-95 transition ${theme.surfaceAlt}"><i data-lucide="x" class="w-4 h-4"></i></button>
+              </div>
+              <form onsubmit="handleSaveTx(event)" class="space-y-4">
+                <div class="grid grid-cols-2 p-1 rounded-xl ${theme.surfaceAlt}">
+                  <button type="button" onclick="state.formType='expense'; state.formCategory=EXPENSE_CATEGORIES[0]; render();" class="py-2 rounded-lg text-sm font-bold ${state.formType === 'expense' ? 'bg-rose-500 text-white' : theme.muted}">Expense</button>
+                  <button type="button" onclick="state.formType='income'; state.formCategory=INCOME_CATEGORIES[0]; render();" class="py-2 rounded-lg text-sm font-bold ${state.formType === 'income' ? 'bg-emerald-500 text-white' : theme.muted}">Income</button>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold mb-1 ${theme.muted}">Amount (${getCurrencySymbol()})</label>
+                  <input type="number" step="any" inputmode="decimal" required value="${esc(state.formAmount)}" oninput="state.formAmount = this.value" placeholder="0.00" class="w-full px-4 py-3 rounded-xl border text-2xl font-bold outline-none bg-transparent ${theme.border}" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold mb-1 ${theme.muted}">Category</label>
+                    <select onchange="state.formCategory = this.value" class="w-full px-3 py-2.5 rounded-xl border text-sm outline-none ${theme.surface} ${theme.border}">
+                      ${(state.formType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map(c => `<option value="${esc(c)}" ${state.formCategory === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold mb-1 ${theme.muted}">Date</label>
+                    <input type="date" required value="${esc(state.formDate)}" onchange="state.formDate = this.value" class="w-full px-3 py-2.5 rounded-xl border text-sm outline-none bg-transparent ${theme.border}" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold mb-1 ${theme.muted}">Added By</label>
+                    <select onchange="state.formAddedBy = this.value" class="w-full px-3 py-2.5 rounded-xl border text-sm outline-none ${theme.surface} ${theme.border}">
+                      <option value="${esc(state.member1)}" ${state.formAddedBy === state.member1 ? 'selected' : ''}>${esc(state.member1)}</option>
+                      <option value="${esc(state.member2)}" ${state.formAddedBy === state.member2 ? 'selected' : ''}>${esc(state.member2)}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold mb-1 ${theme.muted}">Notes</label>
+                    <input type="text" value="${esc(state.formNotes)}" oninput="state.formNotes = this.value" placeholder="Optional note" class="w-full px-3 py-2.5 rounded-xl border text-sm outline-none bg-transparent ${theme.border}" />
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 pt-2">
+                  <button type="button" onclick="closeAddModal()" class="px-3.5 py-3 rounded-xl text-sm font-semibold border ${theme.border}">Cancel</button>
+                  <button type="button" onclick="handleResetForm()" class="inline-flex items-center gap-1.5 px-3.5 py-3 rounded-xl text-sm font-semibold border ${theme.surfaceAlt} ${theme.border}"><i data-lucide="rotate-ccw" class="w-4 h-4"></i>${state.editingTx ? 'Revert' : 'Reset'}</button>
+                  <button type="submit" class="flex-1 py-3 rounded-xl text-sm font-bold shadow-md ${theme.accent}">${state.editingTx ? 'Save Changes' : 'Add Entry'}</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- Reset Confirm Modal -->
+        ${state.resetModal ? `
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+            <div class="w-full max-w-sm rounded-2xl border p-6 shadow-xl ${theme.surface} ${theme.border}">
+              <h3 class="text-lg font-bold text-rose-600 mb-2">Confirm Reset</h3>
+              <p class="text-sm mb-4 ${theme.muted}">
+                ${state.resetModal.mode === 'all' ? `Type <strong>RESET</strong> to permanently delete all ${wsTx.length} transactions.` : state.resetModal.mode === 'settings' ? 'Restore theme, currency, and member names to defaults?' : `Remove ${state.resetModal.mode} entries for ${state.resetModal.person === 'all' ? 'all users' : esc(state.resetModal.person)}?`}
+              </p>
+              ${state.resetModal.mode === 'all' ? `<input type="text" value="${esc(state.resetConfirmText)}" oninput="state.resetConfirmText = this.value" placeholder="RESET" class="w-full px-3.5 py-2.5 rounded-xl border text-sm font-mono uppercase mb-4 bg-transparent ${theme.border}" />` : ''}
+              <div class="flex justify-end gap-2">
+                <button onclick="state.resetModal=null; render();" class="px-4 py-2 rounded-xl text-sm font-semibold border ${theme.border}">Cancel</button>
+                <button onclick="executeReset()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white">Confirm</button>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- Delete Confirm Modal -->
+        ${state.deleteTarget ? `
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+            <div class="w-full max-w-sm rounded-2xl border p-6 shadow-xl ${theme.surface} ${theme.border}">
+              <h3 class="text-lg font-bold mb-1">Delete Transaction?</h3>
+              <p class="text-sm mb-5 ${theme.muted}">Remove <strong>${esc(state.deleteTarget.category)} (${formatCurrency(state.deleteTarget.amount)})</strong>?</p>
+              <div class="flex justify-end gap-2">
+                <button onclick="state.deleteTarget=null; render();" class="px-4 py-2 rounded-xl text-sm font-semibold border ${theme.border}">Cancel</button>
+                <button onclick="confirmDeleteTx()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white">Delete</button>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+
+      if (window.lucide) window.lucide.createIcons();
+      renderCharts(tfTx, incomeBreakdown, expenseBreakdown);
+    }
+
+    window.render = render;
+    window.confirmDeleteTx = confirmDeleteTx;
+    window.executeReset = window.executeReset || executeReset;
+    window.handleResetForm = window.handleResetForm || handleResetForm;
+
+    async function init() {
+      try {
+        render();
+      } catch (err) {
+        console.error('Initial render error:', err);
+      }
+      if (auth) {
+        try {
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            await signInWithCustomToken(auth, __initial_auth_token);
+          } else {
+            await signInAnonymously(auth);
+          }
+        } catch (err) {
+          console.error('Auth error:', err);
+          state.syncStatus = 'error';
+          render();
+        }
+        onAuthStateChanged(auth, (u) => {
+          state.user = u;
+          if (u) subscribeWorkspace();
+        });
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
