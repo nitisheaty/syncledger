@@ -113,10 +113,16 @@
     // ==========================================
     // Configuration & Constants
     // ==========================================
-    const firebaseConfig =
-      typeof __firebase_config !== 'undefined'
-        ? JSON.parse(__firebase_config)
-        : {};
+    // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyCnJTmwI_9jY1VRWUD759sPtH2xcPg3cg4",
+  authDomain: "syncledger-e7718.firebaseapp.com",
+  projectId: "syncledger-e7718",
+  storageBucket: "syncledger-e7718.firebasestorage.app",
+  messagingSenderId: "1062694051478",
+  appId: "1:1062694051478:web:e4661a8a2403ba07492cb7",
+  measurementId: "G-NJJP9PDBLS"
+};
     const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
 
     let fbApp = null;
